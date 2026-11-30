@@ -964,7 +964,7 @@ impl X11Client {
                     .context("X11: Failed to handle property notify")
                     .log_err();
             }
-            Event::FocusIn(event) => {
+            Event::FocusIn(event) if changes_keyboard_focus(event.mode) => {
                 let window = self.get_window(event.event)?;
                 window.set_active(true);
                 let mut state = self.0.borrow_mut();
@@ -975,7 +975,7 @@ impl X11Client {
                 drop(state);
                 self.enable_ime();
             }
-            Event::FocusOut(event) => {
+            Event::FocusOut(event) if changes_keyboard_focus(event.mode) => {
                 let window = self.get_window(event.event)?;
                 window.set_active(false);
                 let mut state = self.0.borrow_mut();
@@ -2142,6 +2142,15 @@ impl X11ClientState {
     }
 }
 
+// Passive shortcuts temporarily grab the keyboard without changing which window
+// owns logical focus. Real focus changes during a grab still update the owner.
+fn changes_keyboard_focus(mode: xproto::NotifyMode) -> bool {
+    matches!(
+        mode,
+        xproto::NotifyMode::NORMAL | xproto::NotifyMode::WHILE_GRABBED
+    )
+}
+
 // Adapted from:
 // https://docs.rs/winit/0.29.11/src/winit/platform_impl/linux/x11/monitor.rs.html#103-111
 pub fn mode_refresh_rate(mode: &randr::ModeInfo) -> Duration {
@@ -2805,6 +2814,14 @@ fn xkb_state_for_key_event(xkb: &xkbc::State, event_state: xproto::KeyButMask) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passive_grabs_preserve_focus_but_real_focus_changes_are_applied() {
+        assert!(!changes_keyboard_focus(xproto::NotifyMode::GRAB));
+        assert!(!changes_keyboard_focus(xproto::NotifyMode::UNGRAB));
+        assert!(changes_keyboard_focus(xproto::NotifyMode::NORMAL));
+        assert!(changes_keyboard_focus(xproto::NotifyMode::WHILE_GRABBED));
+    }
 
     fn test_keymap(layouts: &str) -> xkbc::Keymap {
         test_keymap_with_variant(layouts, "")
