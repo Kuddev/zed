@@ -729,7 +729,7 @@ impl DirectXRenderer {
     pub(crate) fn gpu_specs(&self) -> Result<GpuSpecs> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let desc = unsafe { devices.adapter.GetDesc1() }?;
-        let is_software_emulated = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0;
+        let is_software_emulated = is_software_adapter(&desc);
         let device_name =
             String::from_utf16_lossy(&desc.Description).trim_matches(char::from(0)).to_string();
         let driver_name = match desc.VendorId {

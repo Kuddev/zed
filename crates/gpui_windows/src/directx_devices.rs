@@ -14,12 +14,14 @@ use windows::Win32::{
             D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
         },
         Dxgi::{
-            CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
+            CreateDXGIFactory2, DXGI_ADAPTER_DESC1, DXGI_ADAPTER_FLAG_SOFTWARE,
+            DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS, DXGI_ERROR_NOT_FOUND,
             IDXGIAdapter1, IDXGIFactory6,
         },
     },
 };
-use windows::core::Interface;
+
+mod adapter_selection;
 
 pub(crate) fn try_to_recover_from_device_lost<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
     (0..5)
@@ -112,31 +114,52 @@ fn get_adapter(
     ID3D11DeviceContext,
     D3D_FEATURE_LEVEL,
 )> {
+    let mut adapters = Vec::new();
     for adapter_index in 0.. {
-        let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(adapter_index)?.cast()? };
-        if let Ok(desc) = unsafe { adapter.GetDesc1() } {
-            let gpu_name = String::from_utf16_lossy(&desc.Description)
-                .trim_matches(char::from(0))
-                .to_string();
-            log::info!("Using GPU: {}", gpu_name);
-        }
-        // Check to see whether the adapter supports Direct3D 11 and create
-        // the device if it does.
+        let adapter = match unsafe { dxgi_factory.EnumAdapters1(adapter_index) } {
+            Ok(adapter) => adapter,
+            Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => break,
+            Err(error) => return Err(error).context("Enumerating DXGI adapters"),
+        };
+        let desc = unsafe { adapter.GetDesc1() }.context("Reading DXGI adapter description")?;
+        adapters.push((is_software_adapter(&desc), (adapter, desc)));
+    }
+
+    adapter_selection::select_adapter(adapters, |(adapter, desc)| {
         let mut context: Option<ID3D11DeviceContext> = None;
         let mut feature_level = D3D_FEATURE_LEVEL::default();
-        if let Some(device) = get_device(
+        let device = get_device(
             &adapter,
             Some(&mut context),
             Some(&mut feature_level),
             debug_layer_available,
         )
-        .log_err()
-        {
-            return Ok((adapter, device, context.unwrap(), feature_level));
+        .log_err()?;
+        let gpu_name = String::from_utf16_lossy(&desc.Description)
+            .trim_matches(char::from(0))
+            .to_string();
+        if is_software_adapter(&desc) {
+            log::warn!(
+                "Using software Direct3D adapter: {} (vendor {:#06x}, device {:#06x}); \
+                 rendering runs on the CPU because no compatible hardware adapter was available",
+                gpu_name,
+                desc.VendorId,
+                desc.DeviceId,
+            );
+        } else {
+            log::info!("Using GPU: {}", gpu_name);
         }
-    }
+        Some((adapter, device, context?, feature_level))
+    })
+    .context("No DXGI adapter supports the required Direct3D features")
+}
 
-    unreachable!()
+pub(crate) fn is_software_adapter(desc: &DXGI_ADAPTER_DESC1) -> bool {
+    adapter_selection::is_software_adapter(
+        desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0,
+        desc.VendorId,
+        desc.DeviceId,
+    )
 }
 
 #[inline]
