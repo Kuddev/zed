@@ -3003,7 +3003,18 @@ impl Window {
 
     #[profiling::function]
     fn present(&mut self) {
-        self.platform_window.draw(&self.rendered_frame.scene);
+        let scene = &mut self.rendered_frame.scene;
+        let native = if scene.can_promote_rotations { &scene.rotations[..] } else { &[] };
+        scene.rotations_promoted = self.platform_window.set_composited_rotations(native) && !native.is_empty();
+        if scene.rotations_promoted {
+            scene.set_rotation_visibility(false);
+        }
+        self.platform_window.draw(scene);
+        // The retained scene is also the source for offscreen snapshots, where
+        // the native composition tree is absent. Only the live pass omits arcs.
+        if scene.rotations_promoted {
+            scene.set_rotation_visibility(true);
+        }
         #[cfg(feature = "input-latency-histogram")]
         self.input_latency_tracker.record_frame_presented();
         #[cfg(feature = "frame-duration-histogram")]
@@ -4318,6 +4329,67 @@ impl Window {
             });
         }
         Ok(())
+    }
+
+    /// Paint a continuously rotating circular SVG. Its content must fit inside
+    /// the inscribed disc. The initial phase is measured in clockwise turns.
+    /// Start a shared fallback clock calling [`Self::advance_svg_rotations`]
+    /// until it reports that the compositor took over or the last SVG left.
+    pub fn paint_rotating_svg(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        path: SharedString,
+        color: Hsla,
+        phase: f32,
+        cx: &App,
+    ) -> Result<()> {
+        self.invalidator.debug_assert_paint();
+        let physical = self.snap_bounds(bounds);
+        let side = physical.size.width.0;
+        anyhow::ensure!(
+            side == physical.size.height.0 && (1.0..=256.0).contains(&side) && phase.is_finite(),
+            "rotating SVG requires a square of 1–256 device pixels and a finite phase"
+        );
+        let center = physical.center();
+        let matrix = TransformationMatrix::unit()
+            .translate(center)
+            .rotate(crate::radians(phase * std::f32::consts::TAU))
+            .translate(point(center.x * -1., center.y * -1.));
+        let before = self.next_frame.scene.monochrome_sprites.len();
+        self.paint_svg(bounds, path.clone(), None, matrix, color, cx)?;
+        if self.next_frame.scene.monochrome_sprites.len() == before {
+            return Ok(());
+        }
+        let params = RenderSvgParams {
+            path,
+            size: physical.size.map(|px| DevicePixels(px.0 as i32)),
+        };
+        let mask = self.next_frame.scene.rotation_mask(&params)
+            .or_else(|| self.rendered_frame.scene.rotation_mask(&params));
+        let mask = if let Some(mask) = mask {
+            mask
+        } else {
+            let Some((size, pixels)) = cx.svg_renderer.render_alpha_mask(&params, None)? else {
+                return Ok(());
+            };
+            anyhow::ensure!(size == params.size, "rotating SVG must have a square view box");
+            Arc::from(pixels)
+        };
+        self.next_frame.scene.rotate_last_sprite(params, mask, phase);
+        Ok(())
+    }
+
+    /// Advance only the retained scene's rotating sprites, without invalidating
+    /// a view or rebuilding layout. Call from a frame callback. Returns false
+    /// when there is no inline rotation left to drive.
+    pub fn advance_svg_rotations(&mut self, phase: f32) -> bool {
+        let scene = &mut self.rendered_frame.scene;
+        if scene.rotations_promoted || scene.rotations.is_empty() || !phase.is_finite() {
+            return false;
+        }
+        scene.update_rotations(phase);
+        self.needs_present.set(true);
+        true
     }
 
     /// Paint a monochrome SVG into the scene for the next frame at the current stacking context.

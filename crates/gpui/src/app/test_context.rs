@@ -148,6 +148,14 @@ impl TestAppContext {
         }
     }
 
+    /// Install application assets before creating any windows, so test SVG
+    /// rendering and atlas lookups exercise the same paths as the application.
+    pub fn set_assets(&mut self, source: impl crate::AssetSource) {
+        let mut app = self.app.borrow_mut();
+        app.asset_source = Arc::new(source);
+        app.svg_renderer = crate::SvgRenderer::new(app.asset_source.clone());
+    }
+
     /// Skip all drawing operations for the duration of this test.
     pub fn skip_drawing(&mut self) {
         self.app.borrow_mut().mode = GpuiMode::Test { skip_drawing: true };

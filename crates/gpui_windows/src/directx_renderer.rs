@@ -23,6 +23,8 @@ use crate::directx_renderer::shader_resources::{RawShaderBytes, ShaderModule, Sh
 use crate::*;
 use gpui::*;
 
+mod rotation;
+
 pub(crate) const DISABLE_DIRECT_COMPOSITION: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
 const RENDER_TARGET_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 // This configuration is used for MSAA rendering on paths only, and it's guaranteed to be supported by DirectX 11.
@@ -55,6 +57,7 @@ pub(crate) struct DirectXRenderer {
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
     /// meaning we lost all the allocated gpu textures and scene resources.
     skip_draws: bool,
+    rotations_need_reset: bool,
 }
 
 /// Direct3D objects
@@ -120,6 +123,7 @@ struct DirectComposition {
     comp_device: IDCompositionDevice,
     comp_target: IDCompositionTarget,
     comp_visual: IDCompositionVisual,
+    rotations: rotation::Layers,
 }
 
 impl DirectXRendererDevices {
@@ -191,6 +195,7 @@ impl DirectXRenderer {
             height: 1,
             pending_size: None,
             skip_draws: false,
+            rotations_need_reset: false,
         })
     }
 
@@ -312,6 +317,7 @@ impl DirectXRenderer {
         self.globals = globals;
         self.pipelines = pipelines;
         self.direct_composition = direct_composition;
+        self.rotations_need_reset = false;
         self.skip_draws = true;
         Ok(())
     }
@@ -321,6 +327,7 @@ impl DirectXRenderer {
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
+        anyhow::ensure!(!self.rotations_need_reset, "failed to detach composition visuals");
         let drawn = self.draw_scene(scene, background_appearance);
         // Fence partial submissions as well as successful frames.
         let finished = self.atlas.finish_stream_frame(scene);
@@ -917,7 +924,7 @@ impl DirectComposition {
         let comp_target = unsafe { comp_device.CreateTargetForHwnd(hwnd, true) }?;
         let comp_visual = unsafe { comp_device.CreateVisual() }?;
 
-        Ok(Self { comp_device, comp_target, comp_visual })
+        Ok(Self { comp_device, comp_target, comp_visual, rotations: Default::default() })
     }
 
     pub fn set_swap_chain(&self, swap_chain: &IDXGISwapChain1) -> Result<()> {

@@ -841,6 +841,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_close(&self, callback: Box<dyn FnOnce()>);
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
+    /// Replace the complete set of rotating decorations above this window's
+    /// scene, including an empty set on removal. Return true only if the
+    /// compositor owns every supplied rotation; otherwise draw them inline.
+    fn set_composited_rotations(&self, _rotations: &[crate::RotatingSvg]) -> bool {
+        false
+    }
+
     fn draw(&self, scene: &Scene);
     fn completed_frame(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;

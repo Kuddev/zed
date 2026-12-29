@@ -1,6 +1,9 @@
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
+mod rotation;
+pub use rotation::RotatingSvg;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +43,9 @@ impl From<bool> for PaddedBool32 {
 #[expect(missing_docs)]
 pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
+    pub(crate) rotations: Vec<RotatingSvg>,
+    pub(crate) can_promote_rotations: bool,
+    pub(crate) rotations_promoted: bool,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
     order_offset: DrawOrder,
@@ -59,6 +65,9 @@ pub struct Scene {
 impl Scene {
     pub fn clear(&mut self) {
         self.paint_operations.clear();
+        self.rotations.clear();
+        self.can_promote_rotations = false;
+        self.rotations_promoted = false;
         self.primitive_bounds.clear();
         self.layer_stack.clear();
         self.order_offset = 0;
@@ -153,6 +162,7 @@ impl Scene {
         for operation in &prev_scene.paint_operations[range] {
             match operation {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
+                PaintOperation::Rotation(index) => self.replay_rotation(prev_scene, *index),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
                 PaintOperation::StreamImageOwner(owner) => self.hold_stream_image(owner.clone()),
@@ -171,7 +181,7 @@ impl Scene {
         self.quads.sort_by_key(|quad| quad.order);
         self.paths.sort_by_key(|path| path.order);
         self.underlines.sort_by_key(|underline| underline.order);
-        self.monochrome_sprites.sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
+        self.sort_monochrome_sprites();
         self.subpixel_sprites.sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.polychrome_sprites.sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.surfaces.sort_by_key(|surface| surface.order);
@@ -231,6 +241,7 @@ pub(crate) enum PrimitiveKind {
 }
 
 pub(crate) enum PaintOperation {
+    Rotation(usize),
     StreamImageOwner(crate::StreamImageHandle),
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),

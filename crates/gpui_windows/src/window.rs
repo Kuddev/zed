@@ -952,6 +952,10 @@ impl PlatformWindow for WindowsWindow {
         self.0.state.callbacks.appearance_changed.set(Some(callback));
     }
 
+    fn set_composited_rotations(&self, rotations: &[gpui::RotatingSvg]) -> bool {
+        self.state.renderer.borrow_mut().set_composited_rotations(rotations)
+    }
+
     fn draw(&self, scene: &Scene) {
         let result =
             self.state.renderer.borrow_mut().draw(scene, self.state.background_appearance.get());
