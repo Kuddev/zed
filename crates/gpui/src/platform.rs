@@ -1876,6 +1876,14 @@ pub struct WindowOptions {
     /// Whether the window should be focused when created
     pub focus: bool,
 
+    /// Whether a mouse click activates this window. Only has an effect on Windows.
+    ///
+    /// Set this to `false` for auxiliary windows that must keep keyboard input in
+    /// the current foreground window. Mouse events are still delivered, and an
+    /// explicit [`Window::activate_window`] can still activate the window.
+    /// Initial activation is controlled separately by [`Self::focus`].
+    pub activate_on_click: bool,
+
     /// Whether the window should be shown when created
     pub show: bool,
 
@@ -1976,6 +1984,9 @@ pub struct WindowParams {
     )]
     pub focus: bool,
 
+    #[cfg(target_os = "windows")]
+    pub activate_on_click: bool,
+
     #[cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(dead_code))]
     pub show: bool,
 
@@ -2040,6 +2051,7 @@ impl Default for WindowOptions {
                 traffic_light_position: Default::default(),
             }),
             focus: true,
+            activate_on_click: true,
             show: true,
             kind: WindowKind::Normal,
             is_movable: true,

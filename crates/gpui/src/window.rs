@@ -1449,6 +1449,8 @@ impl Window {
             window_bounds,
             titlebar,
             focus,
+            #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
+            activate_on_click,
             show,
             kind,
             is_movable,
@@ -1483,6 +1485,8 @@ impl Window {
                 is_resizable,
                 is_minimizable,
                 focus,
+                #[cfg(target_os = "windows")]
+                activate_on_click,
                 show,
                 display_id,
                 window_min_size,

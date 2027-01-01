@@ -92,7 +92,12 @@ impl WindowsWindowInner {
             // whichever window was active before the click. If that handler consumes the
             // press, `DefWindowProc` never sees it, so the window is never activated at all.
             // So, let's eagerly activate the window.
-            WM_MOUSEACTIVATE => Some(MA_ACTIVATE as isize),
+            WM_MOUSEACTIVATE => Some(if self.activate_on_click {
+                MA_ACTIVATE as isize
+            } else {
+                // MA_NOACTIVATE 保留点击事件；EAT 变体会让状态岛按钮失去第一次点击。
+                MA_NOACTIVATE as isize
+            }),
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
             WM_MOVE => self.handle_move_msg(handle, lparam),
