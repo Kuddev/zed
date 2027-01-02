@@ -1884,6 +1884,12 @@ pub struct WindowOptions {
     /// Initial activation is controlled separately by [`Self::focus`].
     pub activate_on_click: bool,
 
+    /// Allow requested animation frames to follow the display cadence while inactive.
+    ///
+    /// This does not schedule frames or bypass thermal throttling. Use it for
+    /// auxiliary windows whose animations must not acquire keyboard focus.
+    pub animate_when_inactive: bool,
+
     /// Whether the window should be shown when created
     pub show: bool,
 
@@ -2052,6 +2058,7 @@ impl Default for WindowOptions {
             }),
             focus: true,
             activate_on_click: true,
+            animate_when_inactive: false,
             show: true,
             kind: WindowKind::Normal,
             is_movable: true,

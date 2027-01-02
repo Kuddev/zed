@@ -1451,6 +1451,7 @@ impl Window {
             focus,
             #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
             activate_on_click,
+            animate_when_inactive,
             show,
             kind,
             is_movable,
@@ -1665,7 +1666,10 @@ impl Window {
                         && next_frame_callbacks.borrow().is_empty())
                 {
                     None
-                } else if !active.get() && !input_rate_tracker.borrow_mut().is_high_rate() {
+                } else if !animate_when_inactive
+                    && !active.get()
+                    && !input_rate_tracker.borrow_mut().is_high_rate()
+                {
                     Some(Duration::from_micros(33333))
                 } else if let Some(ThermalState::Critical | ThermalState::Serious) = thermal_state {
                     Some(Duration::from_micros(16667))
@@ -7111,6 +7115,40 @@ mod tests {
             test_window.frame_wake_count() > baseline || callback_ran.get(),
             "a frame request with pending next-frame callbacks must either run them or re-arm the frame source"
         );
+    }
+
+    #[gpui::test]
+    fn test_inactive_auxiliary_window_can_follow_requested_frames(cx: &mut TestAppContext) {
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    focus: false,
+                    animate_when_inactive: true,
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| EmptyView),
+            )
+            .unwrap()
+        });
+        let test_window = cx.test_window(window.into());
+        test_window.simulate_frame_request(RequestFrameOptions::default());
+        let callbacks = Rc::new(Cell::new(0));
+        for expected in 1..=2 {
+            window
+                .update(cx, {
+                    let callbacks = callbacks.clone();
+                    move |_, window, _| {
+                        assert!(!window.is_window_active());
+                        window.on_next_frame(move |_, _| callbacks.set(callbacks.get() + 1));
+                    }
+                })
+                .unwrap();
+            test_window.simulate_frame_request(RequestFrameOptions::default());
+            assert_eq!(callbacks.get(), expected);
+        }
+        let idle_wakes = test_window.frame_wake_count();
+        test_window.simulate_frame_request(RequestFrameOptions::default());
+        assert_eq!(test_window.frame_wake_count(), idle_wakes);
     }
 
     #[gpui::test]
